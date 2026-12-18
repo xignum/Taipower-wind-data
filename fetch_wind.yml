@@ -1,33 +1,28 @@
 name: Fetch wind generation data
 
 on:
-  schedule:
-    # Runs every 10 minutes. GitHub's scheduler can run a few minutes late
-    # during busy periods -- that's normal and fine for this use case.
-    - cron: "*/10 * * * *"
-  workflow_dispatch: {}  # lets you trigger a run manually from the Actions tab
+  workflow_dispatch: {}
 
 permissions:
-  contents: write  # needed so the workflow can commit the CSV back to the repo
+  contents: write
 
 jobs:
   fetch:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out repo
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install dependencies
         run: pip install -r requirements.txt
-
       - name: Run fetch script
-        run: python fetch_wind.py
-
+        run: |
+          sleep $((RANDOM % 30))
+          python fetch_wind.py
       - name: Commit and push if data changed
         run: |
           git config user.name "wind-data-bot"
