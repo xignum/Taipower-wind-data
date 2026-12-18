@@ -1,5 +1,4 @@
-"""
-Fetch Taipower's real-time unit-level generation JSON, filter to wind (風力)
+"""Fetch Taipower's real-time unit-level generation JSON, filter to wind (風力)
 units, and save it to a daily CSV file inside this repo's wind_logs/ folder.
 
 Behavior:
@@ -15,15 +14,15 @@ Meant to be run on a schedule by the GitHub Actions workflow in
 """
 
 import csv
-import os
-from datetime import datetime
 import json
+import os
+import random
+import time
+from datetime import datetime
 import requests
 
 URL = "https://service.taipower.com.tw/data/opendata/apply/file/d006001/001.json"
-
 OUTPUT_DIR = "wind_logs"
-
 FIELDNAMES = [
     "fetch_time",
     "reported_time",
@@ -34,25 +33,48 @@ FIELDNAMES = [
     "淨發電量/裝置容量比(%)",
     "備註",
 ]
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+    "Connection": "close",
+}
+
+
+def fetch_json_with_retries(url, max_attempts=5, timeout=(10, 20)):
+    last_err = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with requests.Session() as session:
+                resp = session.get(url, headers=HEADERS, timeout=timeout)
+                resp.raise_for_status()
+                return json.loads(resp.content.decode("utf-8-sig"))
+        except (requests.RequestException, json.JSONDecodeError) as err:
+            last_err = err
+            if attempt == max_attempts:
+                break
+            delay = min(30, 2 ** attempt) + random.uniform(0.5, 2.5)
+            print(f"Attempt {attempt}/{max_attempts} failed: {err}. Retrying in {delay:.1f}s...")
+            time.sleep(delay)
+    raise last_err
 
 
 def fetch_and_save():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    resp = requests.get(URL, timeout=15)
-    resp.raise_for_status()
-    data = json.loads(resp.content.decode("utf-8-sig"))
+    data = fetch_json_with_retries(URL)
 
     fetch_time = datetime.now().isoformat(timespec="seconds")
     reported_time = data.get("DateTime", "")
-
     try:
         report_date = datetime.fromisoformat(reported_time).date().isoformat()
     except (ValueError, TypeError):
         report_date = datetime.now().date().isoformat()
 
     wind_rows = [r for r in data.get("aaData", []) if r.get("機組類型") == "風力"]
-
     if not wind_rows:
         print("No wind rows found in this pull — skipping.")
         return
@@ -60,7 +82,6 @@ def fetch_and_save():
     report_dt = datetime.fromisoformat(reported_time) if reported_time else datetime.now()
     year_folder = report_dt.strftime("%Y")
     month_folder = report_dt.strftime("%m")
-
     out_dir = os.path.join(OUTPUT_DIR, year_folder, month_folder)
     os.makedirs(out_dir, exist_ok=True)
 
